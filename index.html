@@ -176,6 +176,7 @@
         <p>
           MetricKit <a data-axiom="hangs" target="_blank" rel="noopener">hang diagnostics</a>,
           <a data-axiom="crashes" target="_blank" rel="noopener">crash diagnostics</a>,
+          <a data-axiom="memoryExceptions" target="_blank" rel="noopener">memory exceptions</a>,
           <a data-axiom="exceptions" target="_blank" rel="noopener">CPU/disk exceptions</a>, and
           <a data-axiom="exits" target="_blank" rel="noopener">daily exit counts</a>
         </p>
@@ -184,8 +185,8 @@
       <div class="card">
         <h2>Jank / Stutter (Scroll Hitch Ratio)</h2>
         <p>
-          ProMotion-aware <a data-axiom="hitch" target="_blank" rel="noopener">ms of hitch per second of scrolling</a>
-          (&lt; 5 ms/s crisp, &gt; 10 ms/s choppy)
+          ProMotion-aware <a data-axiom="hitch" target="_blank" rel="noopener">weighted ms of hitch per second of scrolling</a>
+          (&lt; 5 ms/s crisp, &gt; 10 ms/s choppy; <a data-axiom="screenStates" target="_blank" rel="noopener">by screen</a>)
         </p>
         <div class="chart-box"><canvas id="hitchChart"></canvas></div>
       </div>
@@ -197,6 +198,27 @@
           <a data-axiom="storage" target="_blank" rel="noopener">app data storage</a> (MB)
         </p>
         <div class="chart-box"><canvas id="clinicChart"></canvas></div>
+      </div>
+    </section>
+
+    <section class="card" id="screenTableCard" style="margin-bottom: 16px;" hidden>
+      <h2>By Screen (iOS 27 StateReporting)</h2>
+      <p>
+        OS-attributed hitch and hang metrics broken down by active tab
+        (<a data-axiom="screenStates" target="_blank" rel="noopener">inspect in Axiom</a>)
+      </p>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Screen</th>
+              <th class="num">Active Time</th>
+              <th class="num">Weighted Hitch</th>
+              <th class="num">Hangs</th>
+            </tr>
+          </thead>
+          <tbody id="screenTableBody"></tbody>
+        </table>
       </div>
     </section>
 
@@ -242,9 +264,11 @@
       mkEnergy: `['${AXIOM_DATASET}'] | where name == "metrickit_daily_metrics" | extend d = parse_json(details) | project _time, build_number, status, cpu_ms = d.cumulative_cpu_ms, fg_s = d.foreground_s, bg_s = d.background_s, disk_writes_mb = d.logical_disk_writes_mb, details | sort by _time desc`,
       hangs: `['${AXIOM_DATASET}'] | where name == "metrickit_hang" | sort by _time desc`,
       crashes: `['${AXIOM_DATASET}'] | where name == "metrickit_crash" | sort by _time desc`,
-      exceptions: `['${AXIOM_DATASET}'] | where name in ("metrickit_cpu_exception", "metrickit_disk_write_exception") | sort by _time desc`,
+      memoryExceptions: `['${AXIOM_DATASET}'] | where name == "metrickit_memory_exception" | sort by _time desc`,
+      exceptions: `['${AXIOM_DATASET}'] | where name in ("metrickit_cpu_exception", "metrickit_disk_write_exception", "metrickit_app_launch_diagnostic") | sort by _time desc`,
       exits: `['${AXIOM_DATASET}'] | where name == "metrickit_daily_metrics" | extend d = parse_json(details) | project _time, build_number, status, hang_count = d.hang_count, fg_exits = d.foreground_exits, bg_exits = d.background_exits, details | sort by _time desc`,
-      hitch: `['${AXIOM_DATASET}'] | where name == "metrickit_daily_metrics" | extend d = parse_json(details) | project _time, build_number, device_model, status, scroll_hitch_ms_per_s = d.scroll_hitch_ms_per_s, details | sort by _time desc`,
+      hitch: `['${AXIOM_DATASET}'] | where name == "metrickit_daily_metrics" | extend d = parse_json(details) | project _time, build_number, device_model, status, scroll_hitch_ms_per_s = d.scroll_hitch_ms_per_s, total_hitch_ms = d.total_hitch_ms, total_animation_s = d.total_animation_s, details | sort by _time desc`,
+      screenStates: `['${AXIOM_DATASET}'] | where name == "metrickit_daily_metrics" | extend d = parse_json(details) | project _time, build_number, status, states = d.states | sort by _time desc`,
       backups: `['${AXIOM_DATASET}'] | where name == "backup_uploaded" | sort by _time desc`,
       errors: `['${AXIOM_DATASET}'] | where category in ("backup", "sync") and level in ("error", "fault") | sort by _time desc`,
       storage: `['${AXIOM_DATASET}'] | where name == "metrickit_daily_metrics" | extend d = parse_json(details) | project _time, build_number, status, total_disk_mb = d.total_disk_space_used_mb, data_file_mb = d.total_data_file_mb, cache_mb = d.total_cache_folder_mb, details | sort by _time desc`,
@@ -325,7 +349,12 @@
             fgWallMS: 0,
             bgCPUMS: 0,
             bgWallMS: 0,
-            hitch: [],
+            totalHitchMS: 0,
+            totalAnimationS: 0,
+            hasHitchTotals: false,
+            hasMissingHitchTotals: false,
+            legacyHitch: null,
+            lowPowerMode: false,
             hangs: 0,
             crashes: 0,
             oomWatchdog: 0,
@@ -356,11 +385,19 @@
         b.fgWallMS += p.fg_wall_ms || 0;
         b.bgCPUMS += p.bg_cpu_ms || 0;
         b.bgWallMS += p.bg_wall_ms || 0;
-        if (p.scroll_hitch_ms_per_s != null) b.hitch.push(p.scroll_hitch_ms_per_s);
+        if (p.total_hitch_ms != null && p.total_animation_s != null && p.total_animation_s > 0) {
+          b.totalHitchMS += p.total_hitch_ms;
+          b.totalAnimationS += p.total_animation_s;
+          b.hasHitchTotals = true;
+        } else if (p.scroll_hitch_ms_per_s != null) {
+          b.hasMissingHitchTotals = true;
+          b.legacyHitch = p.scroll_hitch_ms_per_s;
+        }
+        if (p.low_power_mode) b.lowPowerMode = true;
         b.hangs += Math.max(p.hang_diagnostics || 0, p.mk_hang_count || 0);
         b.crashes += Math.max(p.crash_diagnostics || 0, p.abnormal_exits || 0);
         b.oomWatchdog +=
-          (p.oom_exits || 0) +
+          Math.max(p.oom_exits || 0, p.memory_exceptions || 0) +
           (p.watchdog_exits || 0) +
           (p.bg_cpu_limit_exits || 0) +
           (p.bg_task_timeout_exits || 0) +
@@ -386,6 +423,12 @@
             launchP50 = b.legacyLaunchP50;
             launchP95 = b.legacyLaunchP95;
           }
+          let hitch = null;
+          if (b.hasHitchTotals && !b.hasMissingHitchTotals && b.totalAnimationS > 0) {
+            hitch = b.totalHitchMS / b.totalAnimationS;
+          } else if (b.pointCount === 1 && b.legacyHitch != null) {
+            hitch = b.legacyHitch;
+          }
           return {
             label: `${b.date} · ${b.commit}`,
             date: b.date,
@@ -401,7 +444,11 @@
             fgWallMS: b.fgWallMS,
             bgCPUMS: b.bgCPUMS,
             bgWallMS: b.bgWallMS,
-            hitch: avg(b.hitch),
+            totalHitchMS: b.hasHitchTotals ? b.totalHitchMS : null,
+            totalAnimationS: b.hasHitchTotals ? b.totalAnimationS : null,
+            hasMissingHitchTotals: b.hasMissingHitchTotals,
+            hitch,
+            lowPowerMode: b.lowPowerMode,
             hangs: b.hangs,
             crashes: b.crashes,
             oomWatchdog: b.oomWatchdog,
@@ -534,6 +581,50 @@
         .join("");
     }
 
+    function renderScreenTable(points) {
+      const byScreen = new Map();
+      for (const p of points) {
+        for (const s of p.state_metrics || []) {
+          if (s.domain !== "clinical.screen") continue;
+          if (!byScreen.has(s.label)) {
+            byScreen.set(s.label, {
+              label: s.label,
+              durationS: 0,
+              totalHitchMS: 0,
+              totalAnimationS: 0,
+              hangs: 0,
+            });
+          }
+          const acc = byScreen.get(s.label);
+          acc.durationS += s.duration_s || 0;
+          if (s.total_hitch_ms != null && s.total_animation_s != null && s.total_animation_s > 0) {
+            acc.totalHitchMS += s.total_hitch_ms;
+            acc.totalAnimationS += s.total_animation_s;
+          }
+          acc.hangs += s.hang_count || 0;
+        }
+      }
+
+      const card = document.getElementById("screenTableCard");
+      if (byScreen.size === 0) {
+        card.hidden = true;
+        return;
+      }
+      card.hidden = false;
+      const rows = Array.from(byScreen.values()).sort((a, b) => b.durationS - a.durationS);
+      document.getElementById("screenTableBody").innerHTML = rows
+        .map((s) => {
+          const hitch = s.totalAnimationS > 0 ? s.totalHitchMS / s.totalAnimationS : null;
+          return `<tr>
+            <td><code>${s.label}</code></td>
+            <td class="num">${fmt(s.durationS / 60, " min")}</td>
+            <td class="num">${fmt(hitch, " ms/s", 2)}</td>
+            <td class="num">${s.hangs}</td>
+          </tr>`;
+        })
+        .join("");
+    }
+
     function renderCommitTable(series) {
       const byCommit = new Map();
       for (const r of series) {
@@ -549,7 +640,11 @@
             peakMem: [],
             fgCPU: 0,
             bgCPU: 0,
-            hitch: [],
+            totalHitchMS: 0,
+            totalAnimationS: 0,
+            hasHitchTotals: false,
+            hasMissingHitchTotals: false,
+            singleDayHitch: null,
             hangs: 0,
             crashes: 0,
           });
@@ -566,11 +661,21 @@
         if (r.peakMem != null) c.peakMem.push(r.peakMem);
         c.fgCPU += r.fgCPUMS;
         c.bgCPU += r.bgCPUMS;
-        if (r.hitch != null) c.hitch.push(r.hitch);
+        if (r.hasMissingHitchTotals) {
+          c.hasMissingHitchTotals = true;
+          c.singleDayHitch = r.hitch;
+        }
+        if (r.totalHitchMS != null && r.totalAnimationS != null && r.totalAnimationS > 0) {
+          c.totalHitchMS += r.totalHitchMS;
+          c.totalAnimationS += r.totalAnimationS;
+          c.hasHitchTotals = true;
+        } else if (!r.hasMissingHitchTotals && r.hitch != null) {
+          c.hasMissingHitchTotals = true;
+          c.singleDayHitch = r.hitch;
+        }
         c.hangs += r.hangs;
         c.crashes += r.crashes + r.oomWatchdog;
       }
-      const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
       const max = (a) => (a.length ? Math.max(...a) : null);
 
       const rows = Array.from(byCommit.values()).reverse();
@@ -591,6 +696,12 @@
           } else if (c.dayCount === 1) {
             commitLaunchP50 = c.singleDayLaunchP50;
           }
+          let commitHitch = null;
+          if (c.hasHitchTotals && !c.hasMissingHitchTotals && c.totalAnimationS > 0) {
+            commitHitch = c.totalHitchMS / c.totalAnimationS;
+          } else if (c.dayCount === 1 && !c.hasHitchTotals) {
+            commitHitch = c.singleDayHitch;
+          }
           return `<tr>
             <td>${linkHTML}${title ? `<div class="sub">${title}</div>` : ""}</td>
             <td>${dates}</td>
@@ -598,7 +709,7 @@
             <td class="num">${fmt(max(c.peakMem), " MB")}</td>
             <td class="num">${fmt(c.fgCPU / 1000, " s")}</td>
             <td class="num">${fmt(c.bgCPU / 1000, " s")}</td>
-            <td class="num">${fmt(avg(c.hitch), " ms/s", 2)}</td>
+            <td class="num">${fmt(commitHitch, " ms/s", 2)}</td>
             <td class="num">${c.hangs}</td>
             <td class="num">${c.crashes}</td>
           </tr>`;
@@ -621,6 +732,7 @@
       document.getElementById("emptyState").hidden = !empty;
       document.getElementById("chartsGrid").hidden = empty;
       document.getElementById("commitTableCard").hidden = empty;
+      if (empty) document.getElementById("screenTableCard").hidden = true;
       const series = aggregateSeries(points);
       renderKPIs(series);
       if (empty) return;
@@ -705,6 +817,7 @@
         }),
       });
 
+      renderScreenTable(points);
       renderCommitTable(series);
     }
 
