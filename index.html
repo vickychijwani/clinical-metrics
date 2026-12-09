@@ -98,6 +98,8 @@
     }
     .card h2 { margin: 0 0 2px; font-size: 15px; font-weight: 600; }
     .card p { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+    .card p a { color: inherit; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 2px; }
+    .card p a:hover { color: var(--accent); text-decoration-color: var(--accent); }
     .chart-box { position: relative; height: 240px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
@@ -145,32 +147,55 @@
     <section class="grid" id="chartsGrid">
       <div class="card">
         <h2>Cold Launch to Populated Schedule</h2>
-        <p>Clean cold launches only (excludes post-install/update, prewarmed, and background wakes)</p>
+        <p>
+          <a data-axiom="cleanLaunch" target="_blank" rel="noopener">Clean cold launches</a> only
+          (excludes <a data-axiom="updateLaunch" target="_blank" rel="noopener">post-install/update</a>,
+          <a data-axiom="otherLaunch" target="_blank" rel="noopener">prewarmed, and background wakes</a>)
+        </p>
         <div class="chart-box"><canvas id="launchChart"></canvas></div>
       </div>
       <div class="card">
         <h2>Memory Footprint</h2>
-        <p>Daily MetricKit peak memory and average suspended memory (MB)</p>
+        <p>
+          Daily MetricKit <a data-axiom="memory" target="_blank" rel="noopener">peak memory and average suspended memory</a> (MB)
+        </p>
         <div class="chart-box"><canvas id="memoryChart"></canvas></div>
       </div>
       <div class="card">
         <h2>Battery Proxy — Foreground vs. Background CPU</h2>
-        <p>Cumulative process CPU time (ms) split by execution mode</p>
+        <p>
+          Cumulative process CPU time (ms) split by
+          <a data-axiom="fgCPU" target="_blank" rel="noopener">foreground</a> and
+          <a data-axiom="bgCPU" target="_blank" rel="noopener">background</a> execution, plus
+          <a data-axiom="mkEnergy" target="_blank" rel="noopener">MetricKit daily energy totals</a>
+        </p>
         <div class="chart-box"><canvas id="cpuChart"></canvas></div>
       </div>
       <div class="card">
         <h2>Hangs, Crashes &amp; Abnormal Exits</h2>
-        <p>MetricKit diagnostics, hangs, out-of-memory kills, and watchdog terminations</p>
+        <p>
+          MetricKit <a data-axiom="hangs" target="_blank" rel="noopener">hang diagnostics</a>,
+          <a data-axiom="crashes" target="_blank" rel="noopener">crash diagnostics</a>,
+          <a data-axiom="exceptions" target="_blank" rel="noopener">CPU/disk exceptions</a>, and
+          <a data-axiom="exits" target="_blank" rel="noopener">daily exit counts</a>
+        </p>
         <div class="chart-box"><canvas id="stabilityChart"></canvas></div>
       </div>
       <div class="card">
         <h2>Jank / Stutter (Scroll Hitch Ratio)</h2>
-        <p>ProMotion-aware ms of hitch per second of scrolling (&lt; 5 ms/s crisp, &gt; 10 ms/s choppy)</p>
+        <p>
+          ProMotion-aware <a data-axiom="hitch" target="_blank" rel="noopener">ms of hitch per second of scrolling</a>
+          (&lt; 5 ms/s crisp, &gt; 10 ms/s choppy)
+        </p>
         <div class="chart-box"><canvas id="hitchChart"></canvas></div>
       </div>
       <div class="card">
         <h2>Clinic Reliability &amp; Storage</h2>
-        <p>Daily backup uploads, sync/backup errors, and app data storage (MB)</p>
+        <p>
+          Daily <a data-axiom="backups" target="_blank" rel="noopener">backup uploads</a>,
+          <a data-axiom="errors" target="_blank" rel="noopener">backup/sync errors</a>, and
+          <a data-axiom="storage" target="_blank" rel="noopener">app data storage</a> (MB)
+        </p>
         <div class="chart-box"><canvas id="clinicChart"></canvas></div>
       </div>
     </section>
@@ -204,6 +229,52 @@
     let selectedDevice = "__all__";
     let selectedDays = 90;
     const charts = {};
+
+    const AXIOM_ORG_ID = "vicky-chijwani-efhs";
+    const AXIOM_DATASET = "clinical-prod";
+    const AXIOM_QUERIES = {
+      cleanLaunch: `['${AXIOM_DATASET}'] | where name == "app_launch_timing" and status == "cold" | sort by _time desc`,
+      updateLaunch: `['${AXIOM_DATASET}'] | where name == "app_launch_timing" and status == "cold_after_update" | sort by _time desc`,
+      otherLaunch: `['${AXIOM_DATASET}'] | where name == "app_launch_timing" and status in ("prewarmed", "background_cold") | sort by _time desc`,
+      memory: `['${AXIOM_DATASET}'] | where name == "metrickit_daily_metrics" | extend d = parse_json(details) | project _time, build_number, device_model, status, peak_mb = d.peak_memory_mb, avg_suspended_mb = d.avg_suspended_memory_mb, details | sort by _time desc`,
+      fgCPU: `['${AXIOM_DATASET}'] | where name == "app_cpu_usage" and status == "foreground" | sort by _time desc`,
+      bgCPU: `['${AXIOM_DATASET}'] | where name == "app_cpu_usage" and status == "background" | sort by _time desc`,
+      mkEnergy: `['${AXIOM_DATASET}'] | where name == "metrickit_daily_metrics" | extend d = parse_json(details) | project _time, build_number, status, cpu_ms = d.cumulative_cpu_ms, fg_s = d.foreground_s, bg_s = d.background_s, disk_writes_mb = d.logical_disk_writes_mb, details | sort by _time desc`,
+      hangs: `['${AXIOM_DATASET}'] | where name == "metrickit_hang" | sort by _time desc`,
+      crashes: `['${AXIOM_DATASET}'] | where name == "metrickit_crash" | sort by _time desc`,
+      exceptions: `['${AXIOM_DATASET}'] | where name in ("metrickit_cpu_exception", "metrickit_disk_write_exception") | sort by _time desc`,
+      exits: `['${AXIOM_DATASET}'] | where name == "metrickit_daily_metrics" | extend d = parse_json(details) | project _time, build_number, status, hang_count = d.hang_count, fg_exits = d.foreground_exits, bg_exits = d.background_exits, details | sort by _time desc`,
+      hitch: `['${AXIOM_DATASET}'] | where name == "metrickit_daily_metrics" | extend d = parse_json(details) | project _time, build_number, device_model, status, scroll_hitch_ms_per_s = d.scroll_hitch_ms_per_s, details | sort by _time desc`,
+      backups: `['${AXIOM_DATASET}'] | where name == "backup_uploaded" | sort by _time desc`,
+      errors: `['${AXIOM_DATASET}'] | where category in ("backup", "sync") and level in ("error", "fault") | sort by _time desc`,
+      storage: `['${AXIOM_DATASET}'] | where name == "metrickit_daily_metrics" | extend d = parse_json(details) | project _time, build_number, status, total_disk_mb = d.total_disk_space_used_mb, data_file_mb = d.total_data_file_mb, cache_mb = d.total_cache_folder_mb, details | sort by _time desc`,
+    };
+
+    function axiomQueryURL(apl, days = 30) {
+      // Clamp to Axiom's 30-day free retention window.
+      const clampedDays = Math.min(Math.max(days || 30, 1), 30);
+      const end = new Date();
+      const start = new Date(end.getTime() - clampedDays * 86400 * 1000);
+      const initForm = JSON.stringify({
+        apl,
+        maxBinAutoGroups: 15,
+        queryOptions: {
+          startTime: start.toISOString(),
+          endTime: end.toISOString(),
+        },
+      });
+      return `https://app.axiom.co/${AXIOM_ORG_ID}/query?initForm=${encodeURIComponent(initForm)}`;
+    }
+
+    function wireAxiomLinks() {
+      const days = selectedDays > 0 ? Math.min(selectedDays, 30) : 30;
+      document.querySelectorAll("a[data-axiom]").forEach((el) => {
+        const apl = AXIOM_QUERIES[el.dataset.axiom];
+        if (!apl) return;
+        el.href = axiomQueryURL(apl, days);
+        el.title = `Open in Axiom (last ${days}d): ${apl}`;
+      });
+    }
 
     const fmt = (v, unit = "", digits = 1) =>
       v == null || Number.isNaN(v) ? "—" : `${Number(v).toFixed(digits)}${unit}`;
@@ -672,10 +743,12 @@
           btn.classList.add("active");
           selectedDays = Number(btn.dataset.days);
           render();
+          wireAxiomLinks();
         });
       });
 
       render();
+      wireAxiomLinks();
     }
 
     init();
