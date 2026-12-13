@@ -1,0 +1,851 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Clinical iOS — Developer Workflow Metrics</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.1.0/dist/chartjs-plugin-annotation.min.js"></script>
+  <link rel="stylesheet" href="./metrics.css" />
+</head>
+<body>
+  <div class="wrap">
+    <nav class="topnav" aria-label="Dashboard pages">
+      <a href="./">Release Metrics</a>
+      <a href="./workflow.html" class="active">Developer Workflow</a>
+    </nav>
+
+    <header>
+      <div>
+        <h1>Clinical iOS — Developer Workflow</h1>
+        <div class="sub" id="subtitle">Loading dev-metrics.json…</div>
+      </div>
+      <div class="controls">
+        <select id="branchSelect" aria-label="Branch filter">
+          <option value="__all__">All branches</option>
+        </select>
+        <select id="dirtySelect" aria-label="Working tree state filter">
+          <option value="all">Clean + dirty</option>
+          <option value="clean">Clean only</option>
+          <option value="dirty">Dirty (*) only</option>
+        </select>
+        <select id="coldSelect" aria-label="Build cache filter">
+          <option value="all">Incremental + cold</option>
+          <option value="incremental">Incremental only</option>
+          <option value="cold">Cold only</option>
+        </select>
+        <select id="envSelect" aria-label="Machine and Xcode filter" hidden>
+          <option value="__all__">All environments</option>
+        </select>
+        <button id="failedToggle" type="button" title="Toggle failed runs in charts">Passing only</button>
+        <div id="rangeButtons">
+          <button data-days="7">7d</button>
+          <button data-days="30" class="active">30d</button>
+          <button data-days="90">90d</button>
+          <button data-days="0">All</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="kpis" id="kpis"></section>
+
+    <div id="emptyState" class="empty" hidden>
+      No unfiltered developer workflow runs match the current filters yet. Once local
+      <code>make</code> runs upload to Axiom <code>clinical-dev-workflow</code> and the daily
+      rollup runs, charts will appear here.
+    </div>
+
+    <section class="grid" id="chartsGrid">
+      <div class="card">
+        <h2><code>make build</code></h2>
+        <p>
+          Unfiltered app build duration in seconds —
+          <a data-axiom="build" target="_blank" rel="noopener">inspect in Axiom</a>
+          (amber ring = dirty <code>*</code>, triangle = cold)
+        </p>
+        <div class="chart-box" id="buildChartWrap"><canvas id="buildChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2><code>make data-test</code></h2>
+        <p>
+          Unfiltered SwiftPM model and persistence test duration —
+          <a data-axiom="dataTest" target="_blank" rel="noopener">inspect in Axiom</a>
+        </p>
+        <div class="chart-box" id="dataTestChartWrap"><canvas id="dataTestChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2><code>make app-test</code></h2>
+        <p>
+          Unfiltered app unit tests split by build vs. test phase —
+          <a data-axiom="appTest" target="_blank" rel="noopener">inspect in Axiom</a>
+        </p>
+        <div class="chart-box" id="appTestChartWrap"><canvas id="appTestChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2><code>make ui-test</code></h2>
+        <p>
+          Unfiltered UI test suite split by build vs. test phase —
+          <a data-axiom="uiTest" target="_blank" rel="noopener">inspect in Axiom</a>
+        </p>
+        <div class="chart-box" id="uiTestChartWrap"><canvas id="uiTestChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2><code>make backup-test</code></h2>
+        <p>
+          Local backup safety tests split by build vs. test phase —
+          <a data-axiom="backupTest" target="_blank" rel="noopener">inspect in Axiom</a>
+        </p>
+        <div class="chart-box" id="backupTestChartWrap"><canvas id="backupTestChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2><code>make ci-local-sim</code></h2>
+        <p>
+          Full parallel local iOS CI end-to-end duration —
+          <a data-axiom="ciLocalSim" target="_blank" rel="noopener">inspect in Axiom</a>
+        </p>
+        <div class="chart-box" id="ciLocalSimChartWrap"><canvas id="ciLocalSimChart"></canvas></div>
+      </div>
+    </section>
+
+    <section class="card" id="commitTableCard" style="margin-bottom: 16px;">
+      <h2>By Commit / PR</h2>
+      <p>Median duration per target grouped by commit and clean/dirty state (<code>*</code> = dirty worktree)</p>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Commit / PR</th>
+              <th>Branch</th>
+              <th>Dates</th>
+              <th class="num">build</th>
+              <th class="num">data-test</th>
+              <th class="num">app-test</th>
+              <th class="num">ui-test</th>
+              <th class="num">backup-test</th>
+              <th class="num">ci-local-sim</th>
+              <th class="num">Runs</th>
+            </tr>
+          </thead>
+          <tbody id="commitTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="runsTableCard">
+      <h2>Recent Runs</h2>
+      <p>
+        Individual unfiltered Make runs with git, worktree, cache, and toolchain metadata
+        (<a data-axiom="allRuns" target="_blank" rel="noopener">all runs in Axiom</a>)
+      </p>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Target</th>
+              <th class="num">Duration</th>
+              <th>Commit / Subject</th>
+              <th>Branch / Worktree</th>
+              <th>Metadata</th>
+              <th>Env</th>
+            </tr>
+          </thead>
+          <tbody id="runsTableBody"></tbody>
+        </table>
+      </div>
+      <div class="table-footer" id="runsTableFooter" hidden>
+        <button id="showAllRunsBtn" type="button">Show all runs</button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let archive = null;
+    let selectedBranch = "__all__";
+    let selectedDirty = "all";
+    let selectedCold = "all";
+    let selectedEnv = "__all__";
+    let includeFailed = false;
+    let selectedDays = 30;
+    let showAllRuns = false;
+    const charts = {};
+
+    const AXIOM_ORG_ID = "vicky-chijwani-efhs";
+    const AXIOM_DATASET = "clinical-dev-workflow";
+    const AXIOM_QUERIES = {
+      allRuns: `['${AXIOM_DATASET}'] | sort by _time desc`,
+      build: `['${AXIOM_DATASET}'] | where target == "build" | sort by _time desc`,
+      dataTest: `['${AXIOM_DATASET}'] | where target == "data-test" | sort by _time desc`,
+      appTest: `['${AXIOM_DATASET}'] | where target == "app-test" | sort by _time desc`,
+      uiTest: `['${AXIOM_DATASET}'] | where target == "ui-test" | sort by _time desc`,
+      backupTest: `['${AXIOM_DATASET}'] | where target == "backup-test" | sort by _time desc`,
+      ciLocalSim: `['${AXIOM_DATASET}'] | where target == "ci-local-sim" | sort by _time desc`,
+    };
+
+    const TARGETS = [
+      { id: "build", label: "make build", canvas: "buildChart", wrap: "buildChartWrap", split: false, color: "#2563eb" },
+      { id: "data-test", label: "make data-test", canvas: "dataTestChart", wrap: "dataTestChartWrap", split: false, color: "#10b981" },
+      { id: "app-test", label: "make app-test", canvas: "appTestChart", wrap: "appTestChartWrap", split: true, color: "#6366f1" },
+      { id: "ui-test", label: "make ui-test", canvas: "uiTestChart", wrap: "uiTestChartWrap", split: true, color: "#f59e0b" },
+      { id: "backup-test", label: "make backup-test", canvas: "backupTestChart", wrap: "backupTestChartWrap", split: true, color: "#0ea5e9" },
+      { id: "ci-local-sim", label: "make ci-local-sim", canvas: "ciLocalSimChart", wrap: "ciLocalSimChartWrap", split: false, color: "#8b5cf6" },
+    ];
+
+    function escapeHTML(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function axiomQueryURL(apl, days = 30) {
+      const clampedDays = Math.min(Math.max(days || 30, 1), 30);
+      const end = new Date();
+      const start = new Date(end.getTime() - clampedDays * 86400 * 1000);
+      const initForm = JSON.stringify({
+        apl,
+        maxBinAutoGroups: 15,
+        queryOptions: {
+          startTime: start.toISOString(),
+          endTime: end.toISOString(),
+        },
+      });
+      return `https://app.axiom.co/${AXIOM_ORG_ID}/query?initForm=${encodeURIComponent(initForm)}`;
+    }
+
+    function wireAxiomLinks() {
+      const days = selectedDays > 0 ? Math.min(selectedDays, 30) : 30;
+      document.querySelectorAll("a[data-axiom]").forEach((el) => {
+        const apl = AXIOM_QUERIES[el.dataset.axiom];
+        if (!apl) return;
+        el.href = axiomQueryURL(apl, days);
+        el.title = `Open in Axiom (last ${days}d): ${apl}`;
+      });
+    }
+
+    function fmtDur(ms) {
+      if (ms == null || Number.isNaN(ms)) return "—";
+      const s = ms / 1000;
+      if (s < 60) return `${s.toFixed(1)}s`;
+      const mins = Math.floor(s / 60);
+      const rem = s - mins * 60;
+      return `${mins}m ${rem.toFixed(0).padStart(2, "0")}s`;
+    }
+
+    function fmtShortDate(ts) {
+      const d = new Date(ts);
+      if (Number.isNaN(d.getTime())) return ts.slice(0, 10);
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      return `${m}-${day} ${hh}:${mm}`;
+    }
+
+    function percentile(sorted, p) {
+      if (!sorted.length) return null;
+      const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * p) - 1));
+      return sorted[idx];
+    }
+
+    function rollingMedian(values, windowSize = 5) {
+      return values.map((_, idx) => {
+        const slice = values
+          .slice(Math.max(0, idx - windowSize + 1), idx + 1)
+          .filter((v) => v != null && Number.isFinite(v))
+          .sort((a, b) => a - b);
+        return slice.length >= 2 ? percentile(slice, 0.5) : null;
+      });
+    }
+
+    function displayCommitSHA(sha, dirty) {
+      return dirty ? `${sha}*` : sha;
+    }
+
+    function commitLabel(sha, dirty) {
+      const shown = displayCommitSHA(sha, dirty);
+      const info = archive?.commits?.[sha];
+      if (info?.pr_number) return `PR #${info.pr_number} (${shown})`;
+      return shown;
+    }
+
+    function commitLink(sha) {
+      const info = archive?.commits?.[sha];
+      if (info?.pr_url) return info.pr_url;
+      if (info?.commit_url) return info.commit_url;
+      return null;
+    }
+
+    function commitTitleForRun(run) {
+      const info = archive?.commits?.[run.commit];
+      return info?.pr_title || info?.commit_title || run.commit_title || "";
+    }
+
+    function envKey(run) {
+      const parts = [run.machine || "unknown"];
+      if (run.xcode_version) parts.push(`Xcode ${run.xcode_version}`);
+      return parts.join(" · ");
+    }
+
+    function runTooltipLines(run) {
+      const lines = [];
+      if (run.build_duration_ms != null || run.test_duration_ms != null) {
+        lines.push(
+          `Split: build ${fmtDur(run.build_duration_ms)} · test ${fmtDur(run.test_duration_ms)}`
+        );
+      }
+      const wt = run.worktree_name ? ` (worktree: ${run.worktree_name})` : "";
+      lines.push(`Branch: ${run.branch}${wt}`);
+      const flags = [
+        run.dirty ? "dirty (*)" : "clean",
+        run.cold_build ? "cold build" : "incremental",
+        run.status === "ok" ? "passed" : `failed (exit ${run.exit_code})`,
+      ];
+      lines.push(`State: ${flags.join(" · ")}`);
+      const cfg = [];
+      if (run.configuration) cfg.push(run.configuration);
+      if (run.prebuilt != null) cfg.push(run.prebuilt ? "prebuilt" : "no-prebuilt");
+      if (run.without_widget != null && run.without_widget) cfg.push("no-widget");
+      if (run.parallel_workers) cfg.push(`${run.parallel_workers} workers`);
+      if (cfg.length) lines.push(`Config: ${cfg.join(" · ")}`);
+      const env = [];
+      if (run.xcode_version) env.push(`Xcode ${run.xcode_version}`);
+      if (run.machine) env.push(run.machine);
+      if (run.arch) env.push(run.arch);
+      if (run.os_version) env.push(`macOS ${run.os_version}`);
+      if (env.length) lines.push(`Env: ${env.join(" · ")}`);
+      return lines;
+    }
+
+    function buildChartAnnotations(runs) {
+      const annotations = {};
+      let prevXcode = null;
+      let prevCommit = null;
+      let commitMarkerCount = 0;
+      const showCommitMarkers = selectedBranch === "main" || runs.length <= 25;
+
+      runs.forEach((run, idx) => {
+        if (prevXcode && run.xcode_version && run.xcode_version !== prevXcode) {
+          annotations[`xcode_${idx}`] = {
+            type: "line",
+            xMin: idx,
+            xMax: idx,
+            borderColor: "rgba(217, 119, 6, 0.7)",
+            borderWidth: 1.5,
+            borderDash: [3, 3],
+            label: {
+              display: true,
+              content: `Xcode ${run.xcode_version}`,
+              position: "start",
+              backgroundColor: "rgba(180, 83, 9, 0.9)",
+              color: "#fff",
+              font: { size: 10 },
+              padding: 3,
+            },
+          };
+        } else if (
+          showCommitMarkers &&
+          prevCommit &&
+          run.commit !== prevCommit &&
+          commitMarkerCount < 8
+        ) {
+          commitMarkerCount += 1;
+          const info = archive?.commits?.[run.commit];
+          const text = info?.pr_number
+            ? `PR #${info.pr_number}${run.dirty ? "*" : ""}`
+            : displayCommitSHA(run.commit, run.dirty);
+          annotations[`commit_${idx}`] = {
+            type: "line",
+            xMin: idx,
+            xMax: idx,
+            borderColor: "rgba(148, 163, 184, 0.45)",
+            borderWidth: 1,
+            borderDash: [4, 4],
+            label: {
+              display: true,
+              content: text,
+              position: "start",
+              backgroundColor: "rgba(37, 99, 235, 0.85)",
+              color: "#fff",
+              font: { size: 10 },
+              padding: 3,
+            },
+          };
+        }
+        if (run.xcode_version) prevXcode = run.xcode_version;
+        prevCommit = run.commit;
+      });
+      return annotations;
+    }
+
+    function chartOptions(runs, stacked = false) {
+      const gridColor = getComputedStyle(document.documentElement).getPropertyValue("--grid").trim();
+      const textColor = getComputedStyle(document.documentElement).getPropertyValue("--muted").trim();
+      return {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { labels: { color: textColor, boxWidth: 12, font: { size: 11 } } },
+          tooltip: {
+            callbacks: {
+              title: (items) => {
+                if (!items.length) return "";
+                const run = runs[items[0].dataIndex];
+                const title = commitTitleForRun(run);
+                return [
+                  `${new Date(run.timestamp).toLocaleString()} — ${commitLabel(run.commit, run.dirty)}`,
+                  title,
+                ].filter(Boolean);
+              },
+              label: (ctx) => {
+                if (ctx.raw == null) return null;
+                return `${ctx.dataset.label}: ${fmtDur(ctx.raw * 1000)}`;
+              },
+              afterBody: (items) => {
+                if (!items.length) return [];
+                const run = runs[items[0].dataIndex];
+                return ["", ...runTooltipLines(run)];
+              },
+            },
+          },
+          annotation: {
+            annotations: buildChartAnnotations(runs),
+          },
+        },
+        scales: {
+          x: {
+            stacked,
+            ticks: { color: textColor, maxRotation: 0, autoSkip: true, font: { size: 10 } },
+            grid: { display: false },
+          },
+          y: {
+            stacked,
+            beginAtZero: true,
+            title: { display: true, text: "seconds", color: textColor, font: { size: 10 } },
+            ticks: { color: textColor, font: { size: 10 } },
+            grid: { color: gridColor },
+          },
+        },
+      };
+    }
+
+    function renderTargetChart(targetDef, runs) {
+      const wrap = document.getElementById(targetDef.wrap);
+      if (charts[targetDef.canvas]) {
+        charts[targetDef.canvas].destroy();
+        delete charts[targetDef.canvas];
+      }
+      if (!runs.length) {
+        wrap.innerHTML = `<div class="chart-empty">No ${escapeHTML(targetDef.label)} runs in current filter</div>`;
+        return;
+      }
+      if (!wrap.querySelector("canvas")) {
+        wrap.innerHTML = `<canvas id="${targetDef.canvas}"></canvas>`;
+      }
+
+      const labels = runs.map((r) => fmtShortDate(r.timestamp));
+      const totalsS = runs.map((r) => Number((r.duration_ms / 1000).toFixed(2)));
+      const pointStyles = runs.map((r) => {
+        if (r.status !== "ok") return "crossRot";
+        if (r.cold_build) return "triangle";
+        return "circle";
+      });
+      const pointRadii = runs.map((r) => (r.cold_build || r.status !== "ok" ? 6 : 4));
+      const pointBorderColors = runs.map((r) => {
+        if (r.status !== "ok") return "#dc2626";
+        if (r.dirty) return "#d97706";
+        return targetDef.color;
+      });
+      const pointBgColors = runs.map((r) => {
+        if (r.status !== "ok") return "#dc2626";
+        if (r.dirty) return "#ffffff";
+        return targetDef.color;
+      });
+
+      const hasSplit =
+        targetDef.split &&
+        runs.some((r) => r.build_duration_ms != null || r.test_duration_ms != null);
+
+      if (hasSplit) {
+        const buildS = runs.map((r) =>
+          r.build_duration_ms != null ? Number((r.build_duration_ms / 1000).toFixed(2)) : 0
+        );
+        const testS = runs.map((r) => {
+          if (r.test_duration_ms != null) return Number((r.test_duration_ms / 1000).toFixed(2));
+          if (r.build_duration_ms == null) return Number((r.duration_ms / 1000).toFixed(2));
+          return 0;
+        });
+        const barBorders = runs.map((r) => (r.status !== "ok" ? "#dc2626" : r.dirty ? "#d97706" : "transparent"));
+        const barBorderWidths = runs.map((r) => (r.status !== "ok" || r.dirty ? 1.5 : 0));
+
+        charts[targetDef.canvas] = new Chart(document.getElementById(targetDef.canvas), {
+          type: "bar",
+          data: {
+            labels,
+            datasets: [
+              {
+                label: "Build (s)",
+                data: buildS,
+                backgroundColor: "rgba(37, 99, 235, 0.72)",
+                borderColor: barBorders,
+                borderWidth: barBorderWidths,
+                stack: "phases",
+              },
+              {
+                label: "Test (s)",
+                data: testS,
+                backgroundColor: "rgba(16, 185, 129, 0.75)",
+                borderColor: barBorders,
+                borderWidth: barBorderWidths,
+                stack: "phases",
+              },
+              {
+                label: "5-run median (s)",
+                type: "line",
+                data: rollingMedian(totalsS, 5),
+                borderColor: "#f59e0b",
+                borderWidth: 2,
+                pointRadius: 0,
+                spanGaps: true,
+                tension: 0.25,
+                stack: "trend",
+              },
+            ],
+          },
+          options: chartOptions(runs, true),
+        });
+      } else {
+        charts[targetDef.canvas] = new Chart(document.getElementById(targetDef.canvas), {
+          type: "line",
+          data: {
+            labels,
+            datasets: [
+              {
+                label: "Duration (s)",
+                data: totalsS,
+                borderColor: targetDef.color,
+                backgroundColor: "rgba(37, 99, 235, 0.08)",
+                borderWidth: 1.5,
+                tension: 0.15,
+                pointStyle: pointStyles,
+                pointRadius: pointRadii,
+                pointHoverRadius: 7,
+                pointBorderColor: pointBorderColors,
+                pointBackgroundColor: pointBgColors,
+                pointBorderWidth: 2,
+              },
+              {
+                label: "5-run median (s)",
+                data: rollingMedian(totalsS, 5),
+                borderColor: "#f59e0b",
+                borderDash: [5, 4],
+                borderWidth: 2,
+                pointRadius: 0,
+                spanGaps: true,
+                tension: 0.25,
+              },
+            ],
+          },
+          options: chartOptions(runs, false),
+        });
+      }
+    }
+
+    function renderKPIs(runs) {
+      const cards = TARGETS.map((t) => {
+        const matching = runs.filter((r) => r.target === t.id);
+        const passing = matching.filter((r) => r.status === "ok");
+        const durations = passing.map((r) => r.duration_ms).sort((a, b) => a - b);
+        const p50 = percentile(durations, 0.5);
+        const p95 = percentile(durations, 0.95);
+        let note = "No passing runs";
+        if (passing.length > 0) {
+          const parts = [`p95 ${fmtDur(p95)}`, `${passing.length} ok`];
+          const failedCount = matching.length - passing.length;
+          if (failedCount > 0) parts.push(`${failedCount} fail`);
+          if (t.split) {
+            const bVals = passing.map((r) => r.build_duration_ms).filter((v) => v != null).sort((a, b) => a - b);
+            const tVals = passing.map((r) => r.test_duration_ms).filter((v) => v != null).sort((a, b) => a - b);
+            if (bVals.length && tVals.length) {
+              parts.push(`b ${fmtDur(percentile(bVals, 0.5))} / t ${fmtDur(percentile(tVals, 0.5))}`);
+            }
+          }
+          note = parts.join(" · ");
+        }
+        return `<div class="kpi">
+          <div class="kpi-label"><code>${escapeHTML(t.label)}</code> p50</div>
+          <div class="kpi-val">${fmtDur(p50)}</div>
+          <div class="kpi-note">${escapeHTML(note)}</div>
+        </div>`;
+      });
+
+      document.getElementById("kpis").innerHTML = cards.join("");
+    }
+
+    function renderCommitTable(runs) {
+      const byGroup = new Map();
+      for (const r of runs) {
+        const key = `${r.commit}|${r.dirty ? "1" : "0"}`;
+        if (!byGroup.has(key)) {
+          byGroup.set(key, {
+            commit: r.commit,
+            dirty: r.dirty,
+            sampleRun: r,
+            branches: new Set(),
+            firstDate: r.timestamp.slice(0, 10),
+            lastDate: r.timestamp.slice(0, 10),
+            byTarget: new Map(),
+            okCount: 0,
+            failCount: 0,
+          });
+        }
+        const g = byGroup.get(key);
+        g.branches.add(r.branch);
+        const dateStr = r.timestamp.slice(0, 10);
+        if (dateStr < g.firstDate) g.firstDate = dateStr;
+        if (dateStr > g.lastDate) g.lastDate = dateStr;
+        if (r.commit_title && !g.sampleRun.commit_title) g.sampleRun = r;
+        if (r.status === "ok") {
+          g.okCount += 1;
+          if (!g.byTarget.has(r.target)) g.byTarget.set(r.target, []);
+          g.byTarget.get(r.target).push(r.duration_ms);
+        } else {
+          g.failCount += 1;
+        }
+      }
+
+      const targetP50 = (group, id) => {
+        const arr = (group.byTarget.get(id) || []).slice().sort((a, b) => a - b);
+        return fmtDur(percentile(arr, 0.5));
+      };
+
+      const rows = Array.from(byGroup.values()).reverse();
+      document.getElementById("commitTableBody").innerHTML = rows
+        .map((g) => {
+          const url = commitLink(g.commit);
+          const label = escapeHTML(commitLabel(g.commit, g.dirty));
+          const title = escapeHTML(commitTitleForRun(g.sampleRun));
+          const linkHTML = url
+            ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener"><code>${label}</code></a>`
+            : `<code>${label}</code>`;
+          const dirtyChip = g.dirty ? ` <span class="badge warn">dirty</span>` : "";
+          const dates = g.firstDate === g.lastDate ? g.firstDate : `${g.firstDate} → ${g.lastDate}`;
+          const branches = escapeHTML(Array.from(g.branches).join(", "));
+          const runCounts = g.failCount > 0 ? `${g.okCount} / ${g.failCount} fail` : `${g.okCount}`;
+          return `<tr>
+            <td>${linkHTML}${dirtyChip}${title ? `<div class="sub">${title}</div>` : ""}</td>
+            <td><code>${branches}</code></td>
+            <td>${escapeHTML(dates)}</td>
+            <td class="num">${targetP50(g, "build")}</td>
+            <td class="num">${targetP50(g, "data-test")}</td>
+            <td class="num">${targetP50(g, "app-test")}</td>
+            <td class="num">${targetP50(g, "ui-test")}</td>
+            <td class="num">${targetP50(g, "backup-test")}</td>
+            <td class="num">${targetP50(g, "ci-local-sim")}</td>
+            <td class="num">${escapeHTML(runCounts)}</td>
+          </tr>`;
+        })
+        .join("");
+    }
+
+    function renderRunsTable(runs) {
+      const reversed = [...runs].reverse();
+      const limit = showAllRuns ? reversed.length : 50;
+      const shown = reversed.slice(0, limit);
+
+      document.getElementById("runsTableBody").innerHTML = shown
+        .map((r) => {
+          const url = commitLink(r.commit);
+          const label = escapeHTML(commitLabel(r.commit, r.dirty));
+          const title = escapeHTML(commitTitleForRun(r));
+          const linkHTML = url
+            ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener"><code>${label}</code></a>`
+            : `<code>${label}</code>`;
+          const splitNote =
+            r.build_duration_ms != null || r.test_duration_ms != null
+              ? `<div class="sub">b ${fmtDur(r.build_duration_ms)} · t ${fmtDur(r.test_duration_ms)}</div>`
+              : "";
+          const badges = [];
+          if (r.status !== "ok") {
+            badges.push(`<span class="badge bad">fail (${escapeHTML(r.exit_code)})</span>`);
+          }
+          if (r.dirty) badges.push(`<span class="badge warn">dirty*</span>`);
+          if (r.cold_build) badges.push(`<span class="badge info">cold</span>`);
+          if (r.configuration && r.configuration !== "Debug") {
+            badges.push(`<span class="badge">${escapeHTML(r.configuration)}</span>`);
+          }
+          if (r.prebuilt === false) badges.push(`<span class="badge">no-prebuilt</span>`);
+          if (r.without_widget === true) badges.push(`<span class="badge">no-widget</span>`);
+          if (r.parallel_workers) {
+            badges.push(`<span class="badge">${escapeHTML(r.parallel_workers)}w</span>`);
+          }
+          if (r.source === "ci") badges.push(`<span class="badge info">ci</span>`);
+          const wtSub = r.worktree_name
+            ? `<div class="sub">${escapeHTML(r.worktree_name)}${r.is_worktree ? " (worktree)" : ""}</div>`
+            : "";
+          const envTop = r.xcode_version ? `Xcode ${escapeHTML(r.xcode_version)}` : "SwiftPM";
+          const envSub = [r.machine, r.arch].filter(Boolean).map(escapeHTML).join(" · ");
+
+          return `<tr>
+            <td style="white-space:nowrap;">${escapeHTML(fmtShortDate(r.timestamp))}</td>
+            <td><code>${escapeHTML(r.target)}</code></td>
+            <td class="num">${fmtDur(r.duration_ms)}${splitNote}</td>
+            <td>${linkHTML}${title ? `<div class="sub">${title}</div>` : ""}</td>
+            <td><code>${escapeHTML(r.branch)}</code>${wtSub}</td>
+            <td><div class="badges">${badges.join("") || '<span class="badge good">clean</span>'}</div></td>
+            <td>${envTop}${envSub ? `<div class="sub">${envSub}</div>` : ""}</td>
+          </tr>`;
+        })
+        .join("");
+
+      const footer = document.getElementById("runsTableFooter");
+      const btn = document.getElementById("showAllRunsBtn");
+      if (reversed.length > 50) {
+        footer.hidden = false;
+        btn.textContent = showAllRuns ? "Show latest 50" : `Show all ${reversed.length} runs`;
+      } else {
+        footer.hidden = true;
+      }
+    }
+
+    function filteredRuns() {
+      let runs = archive?.runs || [];
+      if (selectedDays > 0) {
+        const cutoff = new Date(Date.now() - selectedDays * 86400 * 1000).toISOString();
+        runs = runs.filter((r) => r.timestamp >= cutoff);
+      }
+      if (selectedBranch !== "__all__") {
+        runs = runs.filter((r) => r.branch === selectedBranch);
+      }
+      if (selectedDirty === "clean") {
+        runs = runs.filter((r) => !r.dirty);
+      } else if (selectedDirty === "dirty") {
+        runs = runs.filter((r) => r.dirty);
+      }
+      if (selectedCold === "incremental") {
+        runs = runs.filter((r) => !r.cold_build);
+      } else if (selectedCold === "cold") {
+        runs = runs.filter((r) => r.cold_build);
+      }
+      if (selectedEnv !== "__all__") {
+        runs = runs.filter((r) => envKey(r) === selectedEnv);
+      }
+      if (!includeFailed) {
+        runs = runs.filter((r) => r.status === "ok");
+      }
+      return runs;
+    }
+
+    function render() {
+      if (!archive) return;
+      const runs = filteredRuns();
+      const empty = runs.length === 0;
+
+      document.getElementById("emptyState").hidden = !empty;
+      document.getElementById("chartsGrid").hidden = empty;
+      document.getElementById("commitTableCard").hidden = empty;
+      document.getElementById("runsTableCard").hidden = empty;
+
+      renderKPIs(runs);
+      if (empty) return;
+
+      for (const targetDef of TARGETS) {
+        const subset = runs.filter((r) => r.target === targetDef.id);
+        renderTargetChart(targetDef, subset);
+      }
+      renderCommitTable(runs);
+      renderRunsTable(runs);
+    }
+
+    async function init() {
+      try {
+        const res = await fetch("./dev-metrics.json", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        archive = await res.json();
+      } catch (err) {
+        archive = { updated_at: null, commits: {}, runs: [] };
+        document.getElementById("subtitle").textContent =
+          "Could not load dev-metrics.json yet (run the daily rollup workflow first).";
+      }
+
+      if (archive.updated_at) {
+        document.getElementById("subtitle").textContent =
+          `Updated ${new Date(archive.updated_at).toLocaleString()} · ${(archive.runs || []).length} unfiltered run(s)`;
+      }
+
+      const branches = Array.from(new Set((archive.runs || []).map((r) => r.branch))).sort((a, b) => {
+        if (a === "main") return -1;
+        if (b === "main") return 1;
+        return a.localeCompare(b);
+      });
+      const branchSelect = document.getElementById("branchSelect");
+      for (const branch of branches) {
+        const opt = document.createElement("option");
+        opt.value = branch;
+        opt.textContent = branch;
+        branchSelect.appendChild(opt);
+      }
+      branchSelect.addEventListener("change", () => {
+        selectedBranch = branchSelect.value;
+        render();
+      });
+
+      document.getElementById("dirtySelect").addEventListener("change", (e) => {
+        selectedDirty = e.target.value;
+        render();
+      });
+      document.getElementById("coldSelect").addEventListener("change", (e) => {
+        selectedCold = e.target.value;
+        render();
+      });
+
+      const envs = Array.from(new Set((archive.runs || []).map(envKey))).sort();
+      const envSelect = document.getElementById("envSelect");
+      if (envs.length > 1) {
+        envSelect.hidden = false;
+        for (const env of envs) {
+          const opt = document.createElement("option");
+          opt.value = env;
+          opt.textContent = env;
+          envSelect.appendChild(opt);
+        }
+        envSelect.addEventListener("change", () => {
+          selectedEnv = envSelect.value;
+          render();
+        });
+      }
+
+      const failedBtn = document.getElementById("failedToggle");
+      failedBtn.addEventListener("click", () => {
+        includeFailed = !includeFailed;
+        failedBtn.classList.toggle("active", includeFailed);
+        failedBtn.textContent = includeFailed ? "Including failed" : "Passing only";
+        render();
+      });
+
+      document.querySelectorAll("#rangeButtons button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#rangeButtons button").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          selectedDays = Number(btn.dataset.days);
+          render();
+          wireAxiomLinks();
+        });
+      });
+
+      document.getElementById("showAllRunsBtn").addEventListener("click", () => {
+        showAllRuns = !showAllRuns;
+        renderRunsTable(filteredRuns());
+      });
+
+      render();
+      wireAxiomLinks();
+    }
+
+    init();
+  </script>
+</body>
+</html>

@@ -6,120 +6,14 @@
   <title>Clinical iOS — Release Metrics</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.1.0/dist/chartjs-plugin-annotation.min.js"></script>
-  <style>
-    :root {
-      color-scheme: light dark;
-      --bg: #f6f7f9;
-      --card: #ffffff;
-      --border: #e2e6ed;
-      --text: #151922;
-      --muted: #5d6678;
-      --accent: #2563eb;
-      --good: #15803d;
-      --warn: #b45309;
-      --bad: #dc2626;
-      --grid: rgba(21, 25, 34, 0.07);
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0f1218;
-        --card: #171c26;
-        --border: #262e3d;
-        --text: #edf1f7;
-        --muted: #98a3b8;
-        --accent: #60a5fa;
-        --good: #4ade80;
-        --warn: #fbbf24;
-        --bad: #f87171;
-        --grid: rgba(237, 241, 247, 0.08);
-      }
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.45;
-    }
-    .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 48px; }
-    header {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      margin-bottom: 20px;
-    }
-    h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em; }
-    .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
-    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    select, button {
-      background: var(--card);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 6px 10px;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    button.active {
-      background: var(--accent);
-      color: #fff;
-      border-color: var(--accent);
-    }
-    .kpis {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-      gap: 12px;
-      margin-bottom: 20px;
-    }
-    .kpi {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px 16px;
-    }
-    .kpi-label { font-size: 12px; color: var(--muted); }
-    .kpi-val { font-size: 22px; font-weight: 650; margin-top: 4px; }
-    .kpi-note { font-size: 11px; color: var(--muted); margin-top: 2px; }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(480px, 1fr));
-      gap: 16px;
-      margin-bottom: 24px;
-    }
-    @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px 18px 14px;
-    }
-    .card h2 { margin: 0 0 2px; font-size: 15px; font-weight: 600; }
-    .card p { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
-    .card p a { color: inherit; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 2px; }
-    .card p a:hover { color: var(--accent); text-decoration-color: var(--accent); }
-    .chart-box { position: relative; height: 240px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-    th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-    .empty {
-      background: var(--card);
-      border: 1px dashed var(--border);
-      border-radius: 12px;
-      padding: 36px 20px;
-      text-align: center;
-      color: var(--muted);
-    }
-  </style>
+  <link rel="stylesheet" href="./metrics.css" />
 </head>
 <body>
   <div class="wrap">
+    <nav class="topnav" aria-label="Dashboard pages">
+      <a href="./" class="active">Release Metrics</a>
+      <a href="./workflow.html">Developer Workflow</a>
+    </nav>
     <header>
       <div>
         <h1>Clinical iOS — Release Metrics</h1>
