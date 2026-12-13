@@ -44,7 +44,9 @@
       <div class="controls" id="filters">
         <select id="targetSelect" name="target" aria-label="Make target"><option value="">All targets</option></select>
         <select name="status" id="statusSelect" aria-label="Run status">
-          <option value="">All outcomes</option><option value="ok">Passed</option><option value="failed">Failed</option>
+          <option value="ok">Passed only</option>
+          <option value="all">All outcomes</option>
+          <option value="failed">Failed only</option>
         </select>
         <select id="branchSelect" name="branch" aria-label="Branch filter">
           <option value="__all__">All branches</option>
@@ -55,9 +57,14 @@
           <option value="dirty">Dirty (*) only</option>
         </select>
         <select id="coldSelect" name="cold" aria-label="Build cache filter">
+          <option value="cold">Cold only</option>
           <option value="all">All builds</option>
           <option value="incremental">Incremental only</option>
-          <option value="cold">Cold only</option>
+        </select>
+        <select id="sourceSelect" name="source" aria-label="Run source">
+          <option value="local">Local only</option>
+          <option value="all">All sources</option>
+          <option value="ci">CI only</option>
         </select>
         <select id="envSelect" name="env" aria-label="Machine and Xcode filter" hidden>
           <option value="__all__">All environments</option>
@@ -617,6 +624,7 @@
       const env = byId("envSelect").value;
       const dirty = byId("dirtySelect").value;
       const cold = byId("coldSelect").value;
+      const source = byId("sourceSelect").value;
       const target = byId("targetSelect").value;
       const status = byId("statusSelect").value;
       const inRange = dateFilter(selectedDays);
@@ -626,8 +634,9 @@
         (env === "__all__" || envKey(r) === env) &&
         (dirty === "all" || r.dirty === (dirty === "dirty")) &&
         (cold === "all" || r.cold_build === (cold === "cold")) &&
+        (source === "all" || (r.source || "local") === source) &&
         (!target || r.target === target) &&
-        (!status || (r.status === "ok") === (status === "ok")));
+        (status === "all" || (r.status === "ok") === (status === "ok")));
     }
 
     function render() {
