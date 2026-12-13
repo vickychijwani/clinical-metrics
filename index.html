@@ -10,37 +10,60 @@
 </head>
 <body>
   <div class="wrap">
-    <nav class="topnav" aria-label="Dashboard pages">
-      <a href="./" class="active">Release Metrics</a>
-      <a href="./workflow.html">Developer Workflow</a>
-    </nav>
+    <div class="mast">
+      <strong><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+        <rect width="30" height="30" rx="9" fill="#087c70"/>
+        <path d="M4 16h6l3-8 4 14 3-9 2 3h4" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round"/>
+      </svg>Clinical iOS</strong>
+      <nav class="topnav" aria-label="Dashboard pages">
+        <a href="./" aria-current="page">Release</a>
+        <a href="./workflow.html">Workflow</a>
+      </nav>
+      <div id="updated"></div>
+    </div>
     <header>
       <div>
-        <h1>Clinical iOS — Release Metrics</h1>
-        <div class="sub" id="subtitle">Loading metrics.json…</div>
-      </div>
-      <div class="controls">
-        <select id="deviceSelect" aria-label="Device filter">
-          <option value="__all__">All devices</option>
-        </select>
-        <div id="rangeButtons">
-          <button data-days="30">30d</button>
-          <button data-days="90" class="active">90d</button>
-          <button data-days="0">All</button>
-        </div>
+        <h1>Release performance</h1>
+        <div class="sub" id="subtitle" aria-live="polite">Loading metrics…</div>
       </div>
     </header>
-
-    <section class="kpis" id="kpis"></section>
-
-    <div id="emptyState" class="empty" hidden>
-      No Release metrics recorded yet. Once TestFlight / Release builds upload to Axiom
-      <code>clinical-prod</code> and the daily rollup runs, charts will appear here.
+    <div class="toolbar">
+      <div id="rangeButtons" role="group" aria-label="UTC date range">
+        <button data-days="7" aria-label="7 days">7d</button>
+        <button data-days="30" aria-label="30 days">30d</button>
+        <button data-days="90" aria-label="90 days">90d</button>
+        <button data-days="0" aria-label="All time">All</button>
+      </div>
+      <button id="filterToggle" aria-expanded="false" aria-controls="filters">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M1 5h3m4 0h7M1 11h7m4 0h3"/>
+          <circle cx="6" cy="5" r="2"/><circle cx="10" cy="11" r="2"/>
+        </svg>
+        Filters
+      </button>
+      <div class="controls" id="filters">
+        <select id="deviceSelect" name="device" aria-label="Device filter">
+          <option value="__all__">All devices</option>
+        </select>
+        <select id="commitSelect" name="commit" aria-label="Build or commit"><option value="">All builds</option></select>
+        <button id="reset" hidden>Reset</button>
+      </div>
+      <div id="activeFilters"></div>
     </div>
-
+    <div id="emptyState" class="empty" hidden>
+      No measurements match these filters. <button id="clear">Reset filters</button>
+    </div>
+    <main id="results" hidden>
+    <section class="kpis" id="kpis"></section>
+    <p id="chartNotice" hidden>Charts could not load. The summaries and tables are still available.</p>
     <section class="grid" id="chartsGrid">
+      <div class="card" id="distribution">
+        <h2>Cold launch distribution</h2>
+        <p>Time to a populated schedule (ms) · <a data-axiom="cleanLaunch" target="_blank" rel="noopener">clean launches</a></p>
+        <div id="bars"></div>
+      </div>
       <div class="card">
-        <h2>Cold Launch to Populated Schedule</h2>
+        <h2>Cold launch by day</h2>
         <p>
           <a data-axiom="cleanLaunch" target="_blank" rel="noopener">Clean cold launches</a> only
           (excludes <a data-axiom="updateLaunch" target="_blank" rel="noopener">post-install/update</a>,
@@ -49,14 +72,14 @@
         <div class="chart-box"><canvas id="launchChart"></canvas></div>
       </div>
       <div class="card">
-        <h2>Memory Footprint</h2>
+        <h2>Memory usage</h2>
         <p>
           Daily MetricKit <a data-axiom="memory" target="_blank" rel="noopener">peak memory and average suspended memory</a> (MB)
         </p>
         <div class="chart-box"><canvas id="memoryChart"></canvas></div>
       </div>
       <div class="card">
-        <h2>Battery Proxy — Foreground vs. Background CPU</h2>
+        <h2>CPU time</h2>
         <p>
           Cumulative process CPU time (ms) split by
           <a data-axiom="fgCPU" target="_blank" rel="noopener">foreground</a> and
@@ -66,7 +89,7 @@
         <div class="chart-box"><canvas id="cpuChart"></canvas></div>
       </div>
       <div class="card">
-        <h2>Hangs, Crashes &amp; Abnormal Exits</h2>
+        <h2>Hangs, crashes and exits</h2>
         <p>
           MetricKit <a data-axiom="hangs" target="_blank" rel="noopener">hang diagnostics</a>,
           <a data-axiom="crashes" target="_blank" rel="noopener">crash diagnostics</a>,
@@ -77,7 +100,7 @@
         <div class="chart-box"><canvas id="stabilityChart"></canvas></div>
       </div>
       <div class="card">
-        <h2>Jank / Stutter (Scroll Hitch Ratio)</h2>
+        <h2>Scroll hitches</h2>
         <p>
           ProMotion-aware <a data-axiom="hitch" target="_blank" rel="noopener">weighted ms of hitch per second of scrolling</a>
           (&lt; 5 ms/s crisp, &gt; 10 ms/s choppy; <a data-axiom="screenStates" target="_blank" rel="noopener">by screen</a>)
@@ -85,7 +108,7 @@
         <div class="chart-box"><canvas id="hitchChart"></canvas></div>
       </div>
       <div class="card">
-        <h2>Clinic Reliability &amp; Storage</h2>
+        <h2>Backups and storage</h2>
         <p>
           Daily <a data-axiom="backups" target="_blank" rel="noopener">backup uploads</a>,
           <a data-axiom="errors" target="_blank" rel="noopener">backup/sync errors</a>, and
@@ -95,13 +118,19 @@
       </div>
     </section>
 
-    <section class="card" id="screenTableCard" style="margin-bottom: 16px;" hidden>
+    <details id="coverage">
+      <summary>Data coverage and Axiom queries</summary>
+      <p id="missing"></p>
+      <p>Charts show reporting days in UTC. The first launch after an install or update, prewarmed launches and background wakes are excluded.</p>
+      <div id="queries"></div>
+    </details>
+    <section class="card" id="screenTableCard" hidden>
       <h2>By Screen (iOS 27 StateReporting)</h2>
       <p>
         OS-attributed hitch and hang metrics broken down by active tab
         (<a data-axiom="screenStates" target="_blank" rel="noopener">inspect in Axiom</a>)
       </p>
-      <div style="overflow-x:auto;">
+      <div class="table-wrap">
         <table>
           <thead>
             <tr>
@@ -117,36 +146,41 @@
     </section>
 
     <section class="card" id="commitTableCard">
-      <h2>By Commit / PR</h2>
-      <p>Aggregated Release metrics across each commit in the selected range</p>
-      <div style="overflow-x:auto;">
+      <h2>By commit or build</h2>
+      <p>A dash means no reading or event was recorded. Crash diagnostics and exit reports can overlap.</p>
+      <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Commit / PR</th>
+              <th>Commit or build</th>
               <th>Dates</th>
+              <th class="num">Launches</th>
               <th class="num">Launch p50</th>
+              <th class="num">Launch p95</th>
+              <th class="num">Uploads</th>
+              <th class="num">Errors</th>
               <th class="num">Peak Mem</th>
               <th class="num">FG CPU</th>
               <th class="num">BG CPU</th>
               <th class="num">Hitch</th>
               <th class="num">Hangs</th>
-              <th class="num">Crashes / Exits</th>
+              <th class="num">Crashes</th><th class="num">Exits</th>
             </tr>
           </thead>
           <tbody id="commitTableBody"></tbody>
         </table>
       </div>
     </section>
+    </main>
+    <footer>Dates use UTC. Axiom links open up to 30 days of data without dashboard filters.</footer>
   </div>
 
+  <script src="./dashboard.js"></script>
   <script>
     let archive = null;
-    let selectedDevice = "__all__";
-    let selectedDays = 90;
+    let selectedDays = 30;
     const charts = {};
 
-    const AXIOM_ORG_ID = "vicky-chijwani-efhs";
     const AXIOM_DATASET = "clinical-prod";
     const AXIOM_QUERIES = {
       cleanLaunch: `['${AXIOM_DATASET}'] | where name == "app_launch_timing" and status == "cold" | sort by _time desc`,
@@ -168,189 +202,15 @@
       storage: `['${AXIOM_DATASET}'] | where name == "metrickit_daily_metrics" | extend d = parse_json(details) | project _time, build_number, status, total_disk_mb = d.total_disk_space_used_mb, data_file_mb = d.total_data_file_mb, cache_mb = d.total_cache_folder_mb, details | sort by _time desc`,
     };
 
-    function axiomQueryURL(apl, days = 30) {
-      // Clamp to Axiom's 30-day free retention window.
-      const clampedDays = Math.min(Math.max(days || 30, 1), 30);
-      const end = new Date();
-      const start = new Date(end.getTime() - clampedDays * 86400 * 1000);
-      const initForm = JSON.stringify({
-        apl,
-        maxBinAutoGroups: 15,
-        queryOptions: {
-          startTime: start.toISOString(),
-          endTime: end.toISOString(),
-        },
-      });
-      return `https://app.axiom.co/${AXIOM_ORG_ID}/query?initForm=${encodeURIComponent(initForm)}`;
-    }
-
-    function wireAxiomLinks() {
-      const days = selectedDays > 0 ? Math.min(selectedDays, 30) : 30;
-      document.querySelectorAll("a[data-axiom]").forEach((el) => {
-        const apl = AXIOM_QUERIES[el.dataset.axiom];
-        if (!apl) return;
-        el.href = axiomQueryURL(apl, days);
-        el.title = `Open in Axiom (last ${days}d): ${apl}`;
-      });
-    }
-
     const fmt = (v, unit = "", digits = 1) =>
       v == null || Number.isNaN(v) ? "—" : `${Number(v).toFixed(digits)}${unit}`;
     const fmtInt = (v, unit = "") =>
       v == null || Number.isNaN(v) ? "—" : `${Math.round(Number(v))}${unit}`;
 
-    function percentile(sorted, p) {
-      if (!sorted.length) return null;
-      const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * p) - 1));
-      return sorted[idx];
-    }
-
     function commitLabel(sha) {
       const info = archive?.commits?.[sha];
       if (info?.pr_number) return `PR #${info.pr_number} (${sha})`;
       return sha;
-    }
-
-    function commitLink(sha) {
-      const info = archive?.commits?.[sha];
-      if (info?.pr_url) return info.pr_url;
-      if (info?.commit_url) return info.commit_url;
-      if (archive?.repository && /^[0-9a-f]{7,40}$/.test(sha)) {
-        return `https://github.com/${archive.repository}/commit/${sha}`;
-      }
-      return null;
-    }
-
-    function aggregateSeries(points) {
-      // Group by (date, commit) when viewing All devices so multi-device days combine cleanly.
-      const map = new Map();
-      for (const p of points) {
-        const key = `${p.date}|${p.commit}`;
-        if (!map.has(key)) {
-          map.set(key, {
-            date: p.date,
-            commit: p.commit,
-            devices: new Set(),
-            pointCount: 0,
-            launchSamples: [],
-            hasMissingSamples: false,
-            legacyLaunchP50: null,
-            legacyLaunchP95: null,
-            launchCount: 0,
-            peakMem: [],
-            avgSuspMem: [],
-            fgCPUMS: 0,
-            fgWallMS: 0,
-            bgCPUMS: 0,
-            bgWallMS: 0,
-            totalHitchMS: 0,
-            totalAnimationS: 0,
-            hasHitchTotals: false,
-            hasMissingHitchTotals: false,
-            legacyHitch: null,
-            lowPowerMode: false,
-            hangs: 0,
-            crashes: 0,
-            oomWatchdog: 0,
-            backups: 0,
-            errors: 0,
-            dataMB: [],
-          });
-        }
-        const b = map.get(key);
-        b.devices.add(p.device);
-        b.pointCount += 1;
-        if (Array.isArray(p.launch_samples_ms)) {
-          for (const sample of p.launch_samples_ms) {
-            if (typeof sample === "number" && Number.isFinite(sample)) {
-              b.launchSamples.push(sample);
-            }
-          }
-          b.launchCount += p.launch_samples_ms.length;
-        } else if ((p.launch_count || 0) > 0 || p.launch_p50_ms != null || p.launch_p95_ms != null) {
-          b.hasMissingSamples = true;
-          b.legacyLaunchP50 = p.launch_p50_ms ?? null;
-          b.legacyLaunchP95 = p.launch_p95_ms ?? null;
-          b.launchCount += p.launch_count || 0;
-        }
-        if (p.peak_memory_mb != null) b.peakMem.push(p.peak_memory_mb);
-        if (p.avg_suspended_memory_mb != null) b.avgSuspMem.push(p.avg_suspended_memory_mb);
-        b.fgCPUMS += p.fg_cpu_ms || 0;
-        b.fgWallMS += p.fg_wall_ms || 0;
-        b.bgCPUMS += p.bg_cpu_ms || 0;
-        b.bgWallMS += p.bg_wall_ms || 0;
-        if (p.total_hitch_ms != null && p.total_animation_s != null && p.total_animation_s > 0) {
-          b.totalHitchMS += p.total_hitch_ms;
-          b.totalAnimationS += p.total_animation_s;
-          b.hasHitchTotals = true;
-        } else if (p.scroll_hitch_ms_per_s != null) {
-          b.hasMissingHitchTotals = true;
-          b.legacyHitch = p.scroll_hitch_ms_per_s;
-        }
-        if (p.low_power_mode) b.lowPowerMode = true;
-        b.hangs += Math.max(p.hang_diagnostics || 0, p.mk_hang_count || 0);
-        b.crashes += Math.max(p.crash_diagnostics || 0, p.abnormal_exits || 0);
-        b.oomWatchdog +=
-          Math.max(p.oom_exits || 0, p.memory_exceptions || 0) +
-          (p.watchdog_exits || 0) +
-          (p.bg_cpu_limit_exits || 0) +
-          (p.bg_task_timeout_exits || 0) +
-          (p.locked_file_exits || 0);
-        b.backups += p.backup_success_count || 0;
-        b.errors += (p.backup_error_count || 0) + (p.sync_error_count || 0);
-        if (p.data_file_mb != null) b.dataMB.push(p.data_file_mb);
-      }
-
-      const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
-      const max = (arr) => (arr.length ? Math.max(...arr) : null);
-
-      return Array.from(map.values())
-        .sort((a, b) => (a.date !== b.date ? a.date.localeCompare(b.date) : a.commit.localeCompare(b.commit)))
-        .map((b) => {
-          const sortedSamples = [...b.launchSamples].sort((x, y) => x - y);
-          let launchP50 = null;
-          let launchP95 = null;
-          if (!b.hasMissingSamples) {
-            launchP50 = percentile(sortedSamples, 0.50);
-            launchP95 = percentile(sortedSamples, 0.95);
-          } else if (b.pointCount === 1) {
-            launchP50 = b.legacyLaunchP50;
-            launchP95 = b.legacyLaunchP95;
-          }
-          let hitch = null;
-          if (b.hasHitchTotals && !b.hasMissingHitchTotals && b.totalAnimationS > 0) {
-            hitch = b.totalHitchMS / b.totalAnimationS;
-          } else if (b.pointCount === 1 && b.legacyHitch != null) {
-            hitch = b.legacyHitch;
-          }
-          return {
-            label: `${b.date} · ${b.commit}`,
-            date: b.date,
-            commit: b.commit,
-            launchSamples: sortedSamples,
-            hasMissingSamples: b.hasMissingSamples,
-            launchP50,
-            launchP95,
-            launchCount: b.launchCount,
-            peakMem: max(b.peakMem),
-            avgSuspMem: avg(b.avgSuspMem),
-            fgCPUMS: b.fgCPUMS,
-            fgWallMS: b.fgWallMS,
-            bgCPUMS: b.bgCPUMS,
-            bgWallMS: b.bgWallMS,
-            totalHitchMS: b.hasHitchTotals ? b.totalHitchMS : null,
-            totalAnimationS: b.hasHitchTotals ? b.totalAnimationS : null,
-            hasMissingHitchTotals: b.hasMissingHitchTotals,
-            hitch,
-            lowPowerMode: b.lowPowerMode,
-            hangs: b.hangs,
-            crashes: b.crashes,
-            oomWatchdog: b.oomWatchdog,
-            backups: b.backups,
-            errors: b.errors,
-            dataMB: max(b.dataMB),
-          };
-        });
     }
 
     function commitChangeAnnotations(series) {
@@ -368,7 +228,7 @@
             borderWidth: 1,
             borderDash: [4, 4],
             label: {
-              display: true,
+              display: series.length <= 4 && text.length < 12,
               content: text,
               position: "start",
               backgroundColor: "rgba(37, 99, 235, 0.85)",
@@ -388,6 +248,7 @@
       const textColor = getComputedStyle(document.documentElement).getPropertyValue("--muted").trim();
       return {
         responsive: true,
+        animation: false,
         maintainAspectRatio: false,
         interaction: { mode: "index", intersect: false },
         plugins: {
@@ -398,8 +259,8 @@
                 if (!items.length) return "";
                 const row = series[items[0].dataIndex];
                 const info = archive?.commits?.[row.commit];
-                const title = info?.pr_title || info?.commit_title || "";
-                return [`${row.date} — ${commitLabel(row.commit)}`, title].filter(Boolean);
+                const title = (info?.pr_title || info?.commit_title || "").slice(0, 32);
+                return [row.date, commitLabel(row.commit).slice(0, 36), title].filter(Boolean);
               },
             },
           },
@@ -423,56 +284,42 @@
     }
 
     function renderChart(id, config) {
-      if (charts[id]) charts[id].destroy();
-      charts[id] = new Chart(document.getElementById(id), config);
+      if (charts[id]) {
+        charts[id].destroy();
+        delete charts[id];
+      }
+      if (byId(id).closest(".card").hidden) return;
+      config.data.datasets = config.data.datasets.filter(dataset => {
+        const counts = id === "clinicChart" && dataset.type !== "line";
+        return dataset.data.some(value => counts ? value > 0 : value != null);
+      });
+      charts[id] = new Chart(byId(id), config);
     }
 
-    function renderKPIs(series) {
-      const latestWith = (key) => [...series].reverse().find((r) => r[key] != null);
-      const latestLaunch = latestWith("launchP50");
-      const latestMem = latestWith("peakMem");
-      const latestHitch = latestWith("hitch");
-      const totalCrashes = series.reduce((s, r) => s + r.crashes + r.oomWatchdog, 0);
-      const totalHangs = series.reduce((s, r) => s + r.hangs, 0);
-      const totalFG = series.reduce((s, r) => s + r.fgCPUMS, 0);
-      const totalBG = series.reduce((s, r) => s + r.bgCPUMS, 0);
+    function renderOverview(total) {
+      const items = [["Cold launches", total.launchCount, "Excludes updates"]];
+      if (total.launchCount) {
+        items.push(["Median launch", fmtInt(total.launchP50, " ms"), "50th percentile"],
+          ["Launch p95", fmtInt(total.launchP95, " ms"), "95th percentile"]);
+      } else {
+        items.push(["Backup errors", total.backupErrors, "Error events", total.backupErrors ? "warning" : ""],
+          ["Sync errors", total.syncErrors, "Error events", total.syncErrors ? "warning" : ""]);
+      }
+      items.push(["Backup uploads", total.backups, total.errors + " backup or sync errors", total.errors ? "warning" : ""]);
+      summary(items);
 
-      const items = [
-        {
-          label: "Latest Cold Launch p50",
-          val: latestLaunch ? fmtInt(latestLaunch.launchP50, " ms") : "—",
-          note: latestLaunch ? `${commitLabel(latestLaunch.commit)} (${latestLaunch.launchCount} runs)` : "No clean launches yet",
-        },
-        {
-          label: "Latest Peak Memory",
-          val: latestMem ? fmt(latestMem.peakMem, " MB") : "—",
-          note: latestMem ? `Suspended avg ${fmt(latestMem.avgSuspMem, " MB")}` : "Awaiting MetricKit",
-        },
-        {
-          label: "Latest Scroll Hitch",
-          val: latestHitch ? fmt(latestHitch.hitch, " ms/s", 2) : "—",
-          note: "Target < 5 ms/s",
-        },
-        {
-          label: "FG / BG CPU (Window)",
-          val: `${fmt(totalFG / 1000, "s")} / ${fmt(totalBG / 1000, "s")}`,
-          note: "Foreground vs. background CPU",
-        },
-        {
-          label: "Hangs / Crashes (Window)",
-          val: `${totalHangs} / ${totalCrashes}`,
-          note: "MetricKit hangs & abnormal/OOM exits",
-        },
-      ];
-      document.getElementById("kpis").innerHTML = items
-        .map(
-          (k) => `<div class="kpi">
-            <div class="kpi-label">${k.label}</div>
-            <div class="kpi-val">${k.val}</div>
-            <div class="kpi-note">${k.note}</div>
-          </div>`
-        )
-        .join("");
+      const samples = total.launchSamples;
+      byId("distribution").hidden = !samples.length || total.hasMissingSamples;
+      const bounds = [250, 500, 750, 1000, 1500, 2000, Infinity];
+      const counts = bounds.map(() => 0);
+      for (const ms of samples) counts[bounds.findIndex(bound => ms < bound)]++;
+      byId("bars").innerHTML = counts.map((count, i) => {
+        const start = bounds[i - 1] || 0;
+        const label = i === bounds.length - 1 ? "2,000+" : start + "–" + (bounds[i] - 1);
+        return `<div class="bin"><span>${label}</span>
+          <div><div style="width:${100 * count / (samples.length || 1)}%"></div></div>
+          <b>${count}</b></div>`;
+      }).join("");
     }
 
     function renderScreenTable(points) {
@@ -510,7 +357,7 @@
         .map((s) => {
           const hitch = s.totalAnimationS > 0 ? s.totalHitchMS / s.totalAnimationS : null;
           return `<tr>
-            <td><code>${s.label}</code></td>
+            <td><code>${escapeHTML(s.label)}</code></td>
             <td class="num">${fmt(s.durationS / 60, " min")}</td>
             <td class="num">${fmt(hitch, " ms/s", 2)}</td>
             <td class="num">${s.hangs}</td>
@@ -519,127 +366,82 @@
         .join("");
     }
 
-    function renderCommitTable(series) {
-      const byCommit = new Map();
-      for (const r of series) {
-        if (!byCommit.has(r.commit)) {
-          byCommit.set(r.commit, {
-            commit: r.commit,
-            firstDate: r.date,
-            lastDate: r.date,
-            dayCount: 0,
-            launchSamples: [],
-            hasMissingSamples: false,
-            singleDayLaunchP50: null,
-            peakMem: [],
-            fgCPU: 0,
-            bgCPU: 0,
-            totalHitchMS: 0,
-            totalAnimationS: 0,
-            hasHitchTotals: false,
-            hasMissingHitchTotals: false,
-            singleDayHitch: null,
-            hangs: 0,
-            crashes: 0,
-          });
-        }
-        const c = byCommit.get(r.commit);
-        c.lastDate = r.date;
-        c.dayCount += 1;
-        if (r.hasMissingSamples) {
-          c.hasMissingSamples = true;
-          c.singleDayLaunchP50 = r.launchP50;
-        } else {
-          c.launchSamples.push(...r.launchSamples);
-        }
-        if (r.peakMem != null) c.peakMem.push(r.peakMem);
-        c.fgCPU += r.fgCPUMS;
-        c.bgCPU += r.bgCPUMS;
-        if (r.hasMissingHitchTotals) {
-          c.hasMissingHitchTotals = true;
-          c.singleDayHitch = r.hitch;
-        }
-        if (r.totalHitchMS != null && r.totalAnimationS != null && r.totalAnimationS > 0) {
-          c.totalHitchMS += r.totalHitchMS;
-          c.totalAnimationS += r.totalAnimationS;
-          c.hasHitchTotals = true;
-        } else if (!r.hasMissingHitchTotals && r.hitch != null) {
-          c.hasMissingHitchTotals = true;
-          c.singleDayHitch = r.hitch;
-        }
-        c.hangs += r.hangs;
-        c.crashes += r.crashes + r.oomWatchdog;
-      }
-      const max = (a) => (a.length ? Math.max(...a) : null);
-
-      const rows = Array.from(byCommit.values()).reverse();
-      document.getElementById("commitTableBody").innerHTML = rows
-        .map((c) => {
-          const info = archive?.commits?.[c.commit];
-          const url = commitLink(c.commit);
-          const label = commitLabel(c.commit);
-          const title = info?.pr_title || info?.commit_title || "";
-          const linkHTML = url
-            ? `<a href="${url}" target="_blank" rel="noopener"><code>${label}</code></a>`
-            : `<code>${label}</code>`;
-          const dates = c.firstDate === c.lastDate ? c.firstDate : `${c.firstDate} → ${c.lastDate}`;
-          let commitLaunchP50 = null;
-          if (!c.hasMissingSamples) {
-            const sorted = [...c.launchSamples].sort((x, y) => x - y);
-            commitLaunchP50 = percentile(sorted, 0.50);
-          } else if (c.dayCount === 1) {
-            commitLaunchP50 = c.singleDayLaunchP50;
-          }
-          let commitHitch = null;
-          if (c.hasHitchTotals && !c.hasMissingHitchTotals && c.totalAnimationS > 0) {
-            commitHitch = c.totalHitchMS / c.totalAnimationS;
-          } else if (c.dayCount === 1 && !c.hasHitchTotals) {
-            commitHitch = c.singleDayHitch;
-          }
-          return `<tr>
-            <td>${linkHTML}${title ? `<div class="sub">${title}</div>` : ""}</td>
-            <td>${dates}</td>
-            <td class="num">${fmtInt(commitLaunchP50, " ms")}</td>
-            <td class="num">${fmt(max(c.peakMem), " MB")}</td>
-            <td class="num">${fmt(c.fgCPU / 1000, " s")}</td>
-            <td class="num">${fmt(c.bgCPU / 1000, " s")}</td>
-            <td class="num">${fmt(commitHitch, " ms/s", 2)}</td>
-            <td class="num">${c.hangs}</td>
-            <td class="num">${c.crashes}</td>
-          </tr>`;
-        })
-        .join("");
+    function renderCommitTable(points) {
+      const rows = aggregateSeries(points, point => point.commit)
+        .sort((a, b) => b.lastDate.localeCompare(a.lastDate));
+      const seconds = ms => ms == null ? "—" : fmt(ms / 1000, " s");
+      byId("commitTableBody").innerHTML = rows.map(c => {
+        const info = archive.commits?.[c.commit];
+        const title = info?.pr_title || info?.commit_title || "";
+        const url = commitLink(c.commit);
+        const label = escapeHTML(commitLabel(c.commit));
+        const link = url ? `<a href="${encodeURI(url)}" target="_blank" rel="noopener">${label}</a>` : label;
+        const dates = c.date === c.lastDate ? c.date : c.date + " → " + c.lastDate;
+        const values = [c.launchCount, fmtInt(c.launchP50, " ms"), fmtInt(c.launchP95, " ms"),
+          c.backups, c.errors, fmt(c.peakMem, " MB"), seconds(c.fgCPUMS), seconds(c.bgCPUMS),
+          fmt(c.hitch, " ms/s", 2), c.hangs || "—", c.crashes || "—", c.exits || "—"];
+        return `<tr><td><code>${link}</code><div class="sub">${escapeHTML(title)}</div></td>
+          <td>${escapeHTML(dates)}</td>${values.map(value => `<td class="num">${value}</td>`).join("")}</tr>`;
+      }).join("");
     }
 
     function render() {
-      if (!archive) return;
-      let points = archive.points || [];
-      if (selectedDevice !== "__all__") {
-        points = points.filter((p) => p.device === selectedDevice);
-      }
-      if (selectedDays > 0 && points.length > 0) {
-        const cutoff = new Date(Date.now() - selectedDays * 86400 * 1000).toISOString().slice(0, 10);
-        points = points.filter((p) => p.date >= cutoff);
-      }
+      const device = byId("deviceSelect").value;
+      const commit = byId("commitSelect").value;
+      const inRange = dateFilter(selectedDays);
+      const points = archive.points.filter(p =>
+        (device === "__all__" || p.device === device) && (!commit || p.commit === commit) &&
+        inRange(p.date));
+      const days = new Set(points.map(p => p.date)).size;
+      showResults(points[0]?.date, points.at(-1)?.date, days + (days === 1 ? " reporting day" : " reporting days"));
+      if (!points.length) return;
 
-      const empty = points.length === 0;
-      document.getElementById("emptyState").hidden = !empty;
-      document.getElementById("chartsGrid").hidden = empty;
-      document.getElementById("commitTableCard").hidden = empty;
-      if (empty) document.getElementById("screenTableCard").hidden = true;
       const series = aggregateSeries(points);
-      renderKPIs(series);
-      if (empty) return;
-
-      const labels = series.map((r) => r.date);
+      const [total] = aggregateSeries(points, () => "all");
+      renderOverview(total);
+      renderScreenTable(points);
+      renderCommitTable(points);
+      const available = {
+        launchChart: series.filter(r => r.launchP50 != null || r.launchP95 != null).length > (byId("distribution").hidden ? 0 : 1),
+        memoryChart: total.peakMem != null || total.avgSuspMem != null,
+        cpuChart: total.fgCPUMS != null || total.bgCPUMS != null,
+        stabilityChart: total.hangs || total.crashes || total.exits,
+        hitchChart: series.some(r => r.hitch != null),
+        clinicChart: total.backups || total.errors || total.dataMB != null,
+      };
+      const stats = {
+        memoryChart: "Peak " + fmt(total.peakMem, " MB"),
+        cpuChart: "Foreground " + fmtInt(total.fgCPUMS, " ms") + " · Background " + fmtInt(total.bgCPUMS, " ms"),
+        hitchChart: "Weighted average " + fmt(total.hitch, " ms/s", 2),
+        stabilityChart: total.hangs + " hangs · " + total.crashes + " crash reports · " + total.exits + " exits",
+      };
+      const missing = [];
+      for (const [id, visible] of Object.entries(available)) {
+        const card = byId(id).closest(".card");
+        card.hidden = !visible || !window.Chart;
+        if (visible && stats[id]) {
+          let line = card.querySelector(".stats");
+          if (!line) {
+            line = document.createElement("div");
+            line.className = "stats";
+            card.querySelector(".chart-box").before(line);
+          }
+          line.textContent = stats[id];
+        }
+        if (!visible && id !== "launchChart") missing.push(card.querySelector("h2").textContent);
+      }
+      byId("missing").textContent = missing.length ? "No readings or events · " + missing.join(" · ") : "";
+      byId("chartNotice").hidden = !!window.Chart;
+      if (!window.Chart) return;
+      const labels = series.map(r => dayLabel(r.date).slice(0, -5));
 
       renderChart("launchChart", {
         type: "line",
         data: {
           labels,
           datasets: [
-            { label: "p50 (ms)", data: series.map((r) => r.launchP50), borderColor: "#2563eb", backgroundColor: "rgba(37,99,235,0.12)", spanGaps: true, tension: 0.2 },
-            { label: "p95 (ms)", data: series.map((r) => r.launchP95), borderColor: "#f59e0b", borderDash: [5, 4], spanGaps: true, tension: 0.2 },
+            { label: "p50 (ms)", data: series.map((r) => r.launchP50), borderColor: "#2563eb", backgroundColor: "rgba(37,99,235,0.12)", tension: 0.2 },
+            { label: "p95 (ms)", data: series.map((r) => r.launchP95), borderColor: "#f59e0b", borderDash: [5, 4], tension: 0.2 },
           ],
         },
         options: baseOptions(series),
@@ -650,8 +452,8 @@
         data: {
           labels,
           datasets: [
-            { label: "Peak (MB)", data: series.map((r) => r.peakMem), borderColor: "#dc2626", spanGaps: true, tension: 0.2 },
-            { label: "Avg Suspended (MB)", data: series.map((r) => r.avgSuspMem), borderColor: "#0ea5e9", spanGaps: true, tension: 0.2 },
+            { label: "Peak (MB)", data: series.map((r) => r.peakMem), borderColor: "#dc2626", tension: 0.2 },
+            { label: "Avg Suspended (MB)", data: series.map((r) => r.avgSuspMem), borderColor: "#0ea5e9", tension: 0.2 },
           ],
         },
         options: baseOptions(series),
@@ -675,11 +477,11 @@
           labels,
           datasets: [
             { label: "Hangs", data: series.map((r) => r.hangs), backgroundColor: "#f59e0b" },
-            { label: "Crashes / Abnormal", data: series.map((r) => r.crashes), backgroundColor: "#dc2626" },
-            { label: "OOM / Watchdog / BG Limit", data: series.map((r) => r.oomWatchdog), backgroundColor: "#7c3aed" },
+            { label: "Crash diagnostics", data: series.map((r) => r.crashes), backgroundColor: "#dc2626" },
+            { label: "Abnormal and resource exits", data: series.map((r) => r.exits), backgroundColor: "#7c3aed" },
           ],
         },
-        options: baseOptions(series, {}, { x: { stacked: true }, y: { stacked: true, beginAtZero: true } }),
+        options: baseOptions(series, {}, { y: { beginAtZero: true, ticks: { precision: 0 } } }),
       });
 
       renderChart("hitchChart", {
@@ -687,7 +489,7 @@
         data: {
           labels,
           datasets: [
-            { label: "Scroll Hitch (ms/s)", data: series.map((r) => r.hitch), borderColor: "#10b981", spanGaps: true, tension: 0.2 },
+            { label: "Scroll Hitch (ms/s)", data: series.map((r) => r.hitch), borderColor: "#10b981", tension: 0.2 },
           ],
         },
         options: baseOptions(series, {
@@ -701,64 +503,33 @@
         data: {
           labels,
           datasets: [
-            { label: "Backups OK", data: series.map((r) => r.backups), backgroundColor: "rgba(21, 128, 61, 0.7)", yAxisID: "y" },
-            { label: "Backup / Sync Errors", data: series.map((r) => r.errors), backgroundColor: "rgba(220, 38, 38, 0.8)", yAxisID: "y" },
-            { label: "App Data (MB)", type: "line", data: series.map((r) => r.dataMB), borderColor: "#0ea5e9", spanGaps: true, yAxisID: "y1" },
+            { label: "Backups OK", data: series.map((r) => r.backups), backgroundColor: "#0b9686", borderRadius: 4, yAxisID: "y" },
+            { label: "Backup errors", data: series.map(r => r.backupErrors), backgroundColor: "#df7547", borderRadius: 4 },
+            { label: "Sync errors", data: series.map(r => r.syncErrors), backgroundColor: "#9261cf", borderRadius: 4 },
+            { label: "App Data (MB)", type: "line", data: series.map((r) => r.dataMB), borderColor: "#0ea5e9", yAxisID: "y1" },
           ],
         },
         options: baseOptions(series, {}, {
-          y1: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false } },
+          y: { beginAtZero: true, ticks: { precision: 0 } },
+          y1: { display: total.dataMB != null, position: "right", beginAtZero: true, grid: { drawOnChartArea: false } },
         }),
       });
-
-      renderScreenTable(points);
-      renderCommitTable(series);
     }
 
-    async function init() {
-      try {
-        const res = await fetch("./metrics.json", { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        archive = await res.json();
-      } catch (err) {
-        archive = { updated_at: null, commits: {}, points: [] };
-        document.getElementById("subtitle").textContent =
-          "Could not load metrics.json yet (run the daily rollup workflow first).";
+    function init() {
+      for (const link of document.querySelectorAll("#chartsGrid .card:not(#distribution) a[data-axiom]")) {
+        byId("queries").append(link.cloneNode(true));
       }
-
-      if (archive.updated_at) {
-        document.getElementById("subtitle").textContent =
-          `Updated ${new Date(archive.updated_at).toLocaleString()} · ${archive.points.length} daily device-commit point(s)`;
+      archive.points.sort((a, b) => a.date.localeCompare(b.date));
+      for (const device of new Set(archive.points.map(p => p.device).sort())) {
+        byId("deviceSelect").add(new Option(device, device));
       }
-
-      const devices = Array.from(new Set((archive.points || []).map((p) => p.device))).sort();
-      const select = document.getElementById("deviceSelect");
-      for (const dev of devices) {
-        const opt = document.createElement("option");
-        opt.value = dev;
-        opt.textContent = dev;
-        select.appendChild(opt);
+      for (const commit of new Set(archive.points.map(p => p.commit).reverse())) {
+        byId("commitSelect").add(new Option(commitLabel(commit), commit));
       }
-      select.addEventListener("change", () => {
-        selectedDevice = select.value;
-        render();
-      });
-
-      document.querySelectorAll("#rangeButtons button").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          document.querySelectorAll("#rangeButtons button").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          selectedDays = Number(btn.dataset.days);
-          render();
-          wireAxiomLinks();
-        });
-      });
-
-      render();
-      wireAxiomLinks();
     }
 
-    init();
+    start("metrics.json", "points");
   </script>
 </body>
 </html>
